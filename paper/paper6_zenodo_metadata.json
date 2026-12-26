@@ -1,0 +1,28 @@
+{
+  "metadata": {
+    "title": "Hyperbolic Freeze-Out and Dynamical Phase Conversion in Relativistic Aether-Scalar-Tensor Gravity: Resolving AGN-Depleted Cluster Scaling, Ram-Pressure Stripping, and Galactic Halo Double-Counting",
+    "upload_type": "publication",
+    "publication_type": "preprint",
+    "publication_date": "2026-12-26",
+    "creators": [
+      {
+        "name": "Barrett, Peyton Randolph",
+        "affiliation": "Independent Theoretical Physics Research"
+      }
+    ],
+    "description": "<p>We derive the exact nonlinear time-dependent scalar Euler-Lagrange PDE of relativistic Aether-Scalar-Tensor (AeST) gravity with a hyperbolic ultraviolet-stabilized dust potential K(Q) = 2 K_2 Z_0^2 [cosh((Q - Q_0)/Z_0) - 1] and uncover an exponential critical-slowing-down phase transition termed <em>hyperbolic freeze-out</em>. Because the scalar field's effective temporal inertia scales as K''(Q) = 2 K_2 cosh(x / z_c) in gravitational wells of dimensionless potential depth x = |Phi|/c^2 (where z_c = Z_0 / Q_0), fixing z_c = 5.0e-7 at canonical stiffness K_2 = 0.01681 produces rapid relaxation in spiral galaxies (tau_WW = 19.2 kyr, 0.0% frozen potential, zero galactic rotation-curve double-counting) alongside gigayear potential freeze-out in galaxy clusters (tau_WW > 10^3 Gyr). Evolved via unconditionally stable implicit 1D spherical and 2D Cartesian nonlinear PDE solvers with zero per-cluster tuning, hyperbolic freeze-out eliminates the gas-fraction residual across all 31 blind REXCESS X-ray clusters (r = -0.815 to -0.007, reducing chi^2_red from 2.18 to 0.95 under the wide-binary-safe nu_1.5 transition and from 1.52 to 0.50 under McGaugh RAR) and locks the 2D Bullet Cluster weak-lensing convergence peak within +0.87 kpc of collisionless galaxies after 150 kpc ram-pressure gas stripping. Confronting the exact time-dependent sound speed c_ad^2(a) with a relativistic Boltzmann Lyman-alpha forest audit (z = 4.2, k <= 15 h Mpc^-1) proves that a sub-parsec condensate clock Lambda_Q = Q_0 c / H_0 >= 10^10 (l_Q <= 0.45 pc) leaves halo freeze-out invariant while suppressing c_ad^2(z=4.2) to 6.6e-17 (T^2(5 h Mpc^-1) = 0.985), predicting an AGN-age hysteresis cliff in galaxy groups at M_500 ~ (3-8)e13 M_sun testable with eROSITA and Euclid.</p>",
+    "access_right": "open",
+    "license": "cc-by-4.0",
+    "keywords": [
+      "modified gravity",
+      "Aether-Scalar-Tensor gravity",
+      "MOND",
+      "galaxy clusters",
+      "REXCESS",
+      "Bullet Cluster",
+      "Lyman-alpha forest",
+      "AGN feedback",
+      "phase transition"
+    ]
+  }
+}

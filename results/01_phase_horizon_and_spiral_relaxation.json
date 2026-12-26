@@ -1,0 +1,117 @@
+{
+  "experiment": "57_water_wind_phase_conversion_pde",
+  "timestamp_utc": "2026-12-26T17:01:27.187251+00:00",
+  "part1_analytical_timescales": [
+    {
+      "system": "Solar Wide Binary (10 kAU)",
+      "x": 3e-07,
+      "tau_WW_yr": 0.04004847604800884,
+      "regime": "PURE WATER (Instant Relax)"
+    },
+    {
+      "system": "SPARC Spiral Galaxy",
+      "x": 1.5e-06,
+      "tau_WW_yr": 6088.9804015547525,
+      "regime": "PURE WATER (Instant Relax)"
+    },
+    {
+      "system": "Massive Elliptical Galaxy",
+      "x": 5e-06,
+      "tau_WW_yr": 17504.914803123997,
+      "regime": "PURE WATER (Instant Relax)"
+    },
+    {
+      "system": "Low-Mass REXCESS Cluster",
+      "x": 5e-05,
+      "tau_WW_yr": 7911835.367127372,
+      "regime": "TRANSITION"
+    },
+    {
+      "system": "X-COP Massive Cluster",
+      "x": 0.00012,
+      "tau_WW_yr": 535759502.2723421,
+      "regime": "TRANSITION"
+    },
+    {
+      "system": "CLASH / Bullet Core",
+      "x": 0.00022,
+      "tau_WW_yr": 36126665451.779106,
+      "regime": "COSH FROZEN (Trapped Wind!)"
+    }
+  ],
+  "part2_realtime_pde": {
+    "spiral_galaxy": {
+      "t_simulated_Myr": 10.0,
+      "n_steps": 400,
+      "x_at_R": 6.020350446673255e-07,
+      "cosh_factor_at_R": 1.00181277840469,
+      "g_initial": 1.1227592125626047e-10,
+      "g_static_post_AGN": 7.287726260189083e-11,
+      "g_PDE_final": 7.2877262601888e-11,
+      "mass_ratio_PDE": 0.6490907559382363,
+      "mass_ratio_static_MOND": 0.6490907559382615,
+      "cosh_freeze_retention_frac": -7.184276712085387e-14
+    },
+    "low_mass_rexcess": {
+      "t_simulated_Myr": 2000.0,
+      "n_steps": 400,
+      "x_at_R": 5.41831540200593e-05,
+      "cosh_factor_at_R": 112.75168096209886,
+      "g_initial": 6.414177445805561e-11,
+      "g_static_post_AGN": 4.523132276907121e-11,
+      "g_PDE_final": 4.65980444067384e-11,
+      "mass_ratio_PDE": 0.7264851152069449,
+      "mass_ratio_static_MOND": 0.7051772912620221,
+      "cosh_freeze_retention_frac": 0.0722733470434938
+    },
+    "massive_cluster": {
+      "t_simulated_Myr": 2000.0,
+      "n_steps": 400,
+      "x_at_R": 0.00010535613281678196,
+      "cosh_factor_at_R": 18816.06117328669,
+      "g_initial": 1.8190809129632206e-10,
+      "g_static_post_AGN": 1.2835939758832005e-10,
+      "g_PDE_final": 1.6823781756718888e-10,
+      "mass_ratio_PDE": 0.9248506560004263,
+      "mass_ratio_static_MOND": 0.7056277523094175,
+      "cosh_freeze_retention_frac": 0.7447132174002898
+    }
+  },
+  "part3_zc_horizon_sweep": [
+    {
+      "z_c": 2e-06,
+      "tau_gal_yr": 6889.576813272364,
+      "tau_cluster_yr": 2288222177967.8936,
+      "cluster_2Gyr_freeze_frac": 1.0023663201920567,
+      "simultaneous_win": true
+    },
+    {
+      "z_c": 5e-06,
+      "tau_gal_yr": 6190.692775711955,
+      "tau_cluster_yr": 282389050.69514275,
+      "cluster_2Gyr_freeze_frac": 0.6701713062285023,
+      "simultaneous_win": false
+    },
+    {
+      "z_c": 1e-05,
+      "tau_gal_yr": 6088.9804015547525,
+      "tau_cluster_yr": 14059366.164696485,
+      "cluster_2Gyr_freeze_frac": 0.021409202277222206,
+      "simultaneous_win": false
+    },
+    {
+      "z_c": 2e-05,
+      "tau_gal_yr": 6063.46578075265,
+      "tau_cluster_yr": 3140944.5760831726,
+      "cluster_2Gyr_freeze_frac": 5.232466728810166e-10,
+      "simultaneous_win": false
+    },
+    {
+      "z_c": 5e-05,
+      "tau_gal_yr": 6056.315308554458,
+      "tau_cluster_yr": 1332029.6193224594,
+      "cluster_2Gyr_freeze_frac": 3.316297789988943e-08,
+      "simultaneous_win": false
+    }
+  ]
+}
