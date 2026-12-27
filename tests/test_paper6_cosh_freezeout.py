@@ -12,8 +12,12 @@ from cosh_freezeout import (
     MYR_S,
     M_SUN,
     ZC_DEFAULT,
+    ZC_UNIFIED,
+    a_eff_unified,
     cosh_w_and_cad2,
+    mu_boltz,
     mu_exp,
+    nu_boltz,
     nu_exp,
     relaxation_timescale_yr,
     simulate_2d_ram_pressure_stripping,
@@ -95,6 +99,32 @@ class TestCoshFreezeOut(unittest.TestCase):
         """In a shallow dwarf well (x = 1.5e-6), 2D stripping shows no freeze-out and tracks stripped gas."""
         r_dw = simulate_2d_ram_pressure_stripping(x_core=1.5e-6, z_c=3.0e-6, N=38, n_steps=16)
         self.assertGreater(r_dw["gal_lens_offset_kpc"], 80.0)
+
+    def test_11_unified_2scale_spiral_relaxes_and_cluster_freezes(self):
+        """Minimal 2-scale action (mu_boltz + Unified Inertia z_c=3.145e-7) gives 0% spiral freeze, >98% cluster freeze, and kappa=1/K_2."""
+        self.assertAlmostEqual(float(a_eff_unified(1.0, z_c=ZC_UNIFIED)) / A0_SI, 1.0 / K2_CANONICAL, delta=0.05)
+        self.assertAlmostEqual(nu_boltz(1000.0), 1.0, places=9)
+        self.assertGreater(float(mu_boltz(0.5 * A0_SI, A0_SI)), 0.35)
+        sp = simulate_spherical_agn_ejection(
+            10.0 * KPC_M, 5.0e10 * M_SUN, 6.0e-7,
+            eject_frac=0.50, z_c=ZC_UNIFIED, t_total_s=10.0 * MYR_S, t_agn_s=2.0 * MYR_S,
+            use_boltz_unified=True,
+        )
+        cl = simulate_spherical_agn_ejection(
+            0.85 * MPC_M, 2.5e13 * M_SUN, 1.5e-5,
+            eject_frac=0.50, z_c=ZC_UNIFIED, t_total_s=2.0 * GYR_S, t_agn_s=200.0 * MYR_S,
+            use_boltz_unified=True,
+        )
+        self.assertLess(abs(sp["freeze_fraction"]), 0.03)
+        self.assertGreater(cl["freeze_fraction"], 0.98)
+
+    def test_12_unified_2scale_2d_bullet_locks_and_dwarf_tracks_gas(self):
+        """Native 2D PDE under 2-scale action at single z_c=3.145e-7 locks Bullet (<6 kpc) and drags dwarf (>100 kpc)."""
+        r_bul = simulate_2d_ram_pressure_stripping(x_core=2.0e-4, z_c=ZC_UNIFIED, N=54, n_steps=20, use_boltz_unified=True)
+        r_dw = simulate_2d_ram_pressure_stripping(x_core=1.5e-6, z_c=ZC_UNIFIED, N=44, n_steps=16, use_boltz_unified=True)
+        self.assertLess(r_bul["gal_lens_offset_kpc"], 6.0)
+        self.assertGreater(r_bul["gas_lens_separation_kpc"], 144.0)
+        self.assertGreater(r_dw["gal_lens_offset_kpc"], 100.0)
 
 
 if __name__ == "__main__":

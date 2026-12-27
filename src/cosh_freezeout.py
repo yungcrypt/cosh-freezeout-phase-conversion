@@ -33,12 +33,61 @@ H0_SI = H0_KMS_MPC * 1000.0 / MPC_M
 K2_CANONICAL = 0.5 * (A0_SI / (C_SI * H0_SI)) ** 2  # 0.016808
 X0_DEFAULT = 2.124e-5
 ZC_DEFAULT = 5.0e-7
+ZC_UNIFIED = 3.145e-7
+KAPPA_UNIFIED = 1.0 / K2_CANONICAL  # 59.495
 
 
 def mu_exp(g_mag, a_eff, n: float = 1.5):
     """Inverse MOND interpolating function mu(u) matching generalized exponential nu_n(y)."""
     u = np.maximum(np.abs(g_mag) / np.maximum(a_eff, 1e-30), 1e-12)
     return u / ((1.0 + u ** n) ** (1.0 / n))
+
+
+def mu_boltz(g_mag, a_eff):
+    """Zero-exponent Boltzmann/Debye interpolating function mu(u) = 1 - exp(-u).
+
+    Corresponds to the closed-form covariant kinetic Lagrangian
+      F(X) = X - 2 + 2*(1 + sqrt(X))*exp(-sqrt(X)),   X = |grad phi|^2 / a_eff^2.
+    """
+    u = np.maximum(np.abs(g_mag) / np.maximum(a_eff, 1e-30), 1e-12)
+    return -np.expm1(-np.minimum(u, 60.0))
+
+
+def nu_boltz(y: float) -> float:
+    """Exact inverse of y = u * (1 - exp(-u)), returning nu(y) = u / y."""
+    y_val = max(float(y), 1e-30)
+    if y_val > 50.0:
+        return 1.0
+    if y_val < 1e-10:
+        return 1.0 / math.sqrt(y_val)
+    lo = max(y_val, math.sqrt(y_val)) * 0.5
+    hi = max(y_val, math.sqrt(y_val)) * 2.5
+    while lo * (1.0 - math.exp(-lo)) > y_val:
+        lo *= 0.5
+    while hi * (1.0 - math.exp(-min(hi, 60.0))) < y_val:
+        hi *= 2.0
+    for _ in range(52):
+        mid = 0.5 * (lo + hi)
+        if mid * (1.0 - math.exp(-min(mid, 60.0))) < y_val:
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi) / y_val
+
+
+def a_eff_unified(x_pot, z_c: float = ZC_UNIFIED, K2: float = K2_CANONICAL, bounded: bool = True):
+    """Unified Inertia Law collapsing (x_0, z_c, kappa) into ONE single Q-sector scale z_c:
+      Z_t(Q) = K''(Q) / (2 K_2) = cosh(x / z_c),
+      u(Q)   = K_2^2 * (ln Z_t)^2,
+      a_eff  = a_0 * (1 + u) / (1 + K_2 * u)   [bounded, derived kappa = 1/K_2 = 59.5]
+            or a_0 * (1 + u)                    [unbounded, derived x_0 = z_c / K_2].
+    """
+    ax = np.abs(x_pot) / z_c
+    ln_c = np.where(ax > 30.0, ax - math.log(2.0), np.log(np.cosh(np.minimum(ax, 30.0))))
+    u = (K2 * ln_c) ** 2
+    if bounded:
+        return A0_SI * (1.0 + u) / (1.0 + K2 * u)
+    return A0_SI * (1.0 + u)
 
 
 def nu_exp(y: float, n: float = 1.5) -> float:
@@ -104,15 +153,21 @@ def relaxation_timescale_yr(
     z_c: float = ZC_DEFAULT,
     K2: float = K2_CANONICAL,
     x0: float = X0_DEFAULT,
+    use_boltz_unified: bool = False,
 ) -> float:
     """Analytical scalar relaxation / freeze-out timescale tau_WW (in years) directly from Eq. (1).
 
     Crucial invariance property: tau_WW depends ONLY on the dimensionless ratio z_c = Z_0 / Q_0
     (and is strictly independent of Lambda_Q = Q_0 c / H_0) because delta_Q_halo / Z_0 = x / z_c.
     """
-    a_eff = A0_SI * (1.0 + (x_pot / x0) ** 2)
-    y = max(g_bar / a_eff, 1e-30)
-    mu_eff = min(1.0, math.sqrt(y) / ((1.0 + y ** 0.75) ** (2.0 / 3.0)))
+    if use_boltz_unified:
+        a_eff = float(a_eff_unified(x_pot, z_c=z_c, K2=K2, bounded=True))
+        y = max(g_bar / a_eff, 1e-30)
+        mu_eff = min(1.0, 1.0 / max(nu_boltz(y), 1.0))
+    else:
+        a_eff = A0_SI * (1.0 + (x_pot / x0) ** 2)
+        y = max(g_bar / a_eff, 1e-30)
+        mu_eff = min(1.0, math.sqrt(y) / ((1.0 + y ** 0.75) ** (2.0 / 3.0)))
     arg = x_pot / z_c
     if arg > 100.0:
         log10_cosh = arg / math.log(10.0) - math.log10(2.0)
@@ -136,6 +191,7 @@ def simulate_spherical_agn_ejection(
     t_agn_s: float = 200.0 * MYR_S,
     n_r: int = 48,
     n_steps: int = 180,
+    use_boltz_unified: bool = False,
 ) -> dict:
     """Solve exact 1D spherical implicit nonlinear Cosh Freeze-Out PDE during gas ejection."""
     r_max = 2.8 * R_char_m
@@ -152,7 +208,13 @@ def simulate_spherical_agn_ejection(
 
     prof = 1.0 / (1.0 + (r / (0.85 * R_char_m)) ** 1.5) - 1.0 / (1.0 + (r_max / (0.85 * R_char_m)) ** 1.5)
     x_r = np.maximum(x_at_R * (prof / max(prof[idx_R], 1e-12)), 0.0)
-    a_eff_r = A0_SI * (1.0 + (x_r / x0) ** 2)
+    if use_boltz_unified:
+        z_eff = z_c if math.isfinite(z_c) else ZC_UNIFIED
+        a_eff_r = a_eff_unified(x_r, z_c=z_eff, K2=K2, bounded=True)
+        mu_fn = lambda gm, ae: mu_boltz(gm, ae)
+    else:
+        a_eff_r = A0_SI * (1.0 + (x_r / x0) ** 2)
+        mu_fn = lambda gm, ae: mu_exp(gm, ae, nu_n)
     ae_mid = 0.5 * (a_eff_r[:-1] + a_eff_r[1:])
 
     M_half_0 = np.cumsum(4.0 * math.pi * (r[:-1] ** 2) * rho0[:-1] * dr)
@@ -165,7 +227,7 @@ def simulate_spherical_agn_ejection(
             lo, hi = gb, max(gb * 50.0, math.sqrt(gb * ae) * 5.0)
             for _ in range(55):
                 mid = 0.5 * (lo + hi)
-                if mu_exp(mid, ae, nu_n) * mid < gb:
+                if float(mu_fn(mid, ae)) * mid < gb:
                     lo = mid
                 else:
                     hi = mid
@@ -188,12 +250,12 @@ def simulate_spherical_agn_ejection(
     M_in = (K2 * np.cosh(arg_0)) / (2.0 * C_SI ** 2)
 
     dt = t_total_s / n_steps
-    cs_outer = C_SI * math.sqrt(2.0 * float(mu_exp(g_eq_mid[-1], ae_mid[-1], nu_n)) / K2)
+    cs_outer = C_SI * math.sqrt(2.0 * float(mu_fn(g_eq_mid[-1], ae_mid[-1])) / K2)
     tau_outer = r_max / max(cs_outer, 1.0)
     gamma_r = np.zeros(n_r)
     n_rad = max(5, n_r // 4)
     gamma_r[-n_rad:] = np.linspace(0.0, 2.0 / tau_outer, n_rad)
-    cs_loc = C_SI * np.sqrt(2.0 * np.maximum(mu_exp(np.interp(r, r_mid, g_eq_mid), a_eff_r, nu_n), 1e-12) / (K2 * np.cosh(arg_0)))
+    cs_loc = C_SI * np.sqrt(2.0 * np.maximum(mu_fn(np.interp(r, r_mid, g_eq_mid), a_eff_r), 1e-12) / (K2 * np.cosh(arg_0)))
     gamma_r += 0.35 * (cs_loc / R_char_m)
 
     Phi_prev = Phi.copy()
@@ -206,7 +268,7 @@ def simulate_spherical_agn_ejection(
         Phi_iter = Phi.copy()
         for _ in range(2):
             g_mid = np.diff(Phi_iter) / dr
-            D_mid = (r_mid ** 2) * mu_exp(g_mid, ae_mid, nu_n) / (dr * dr)
+            D_mid = (r_mid ** 2) * mu_fn(g_mid, ae_mid) / (dr * dr)
             inv_r2 = 1.0 / (r[:m] ** 2)
             c_t2 = M_in[:m] / (dt * dt)
             c_g = gamma_r[:m] * M_in[:m] / (2.0 * dt)
@@ -279,6 +341,7 @@ def simulate_2d_ram_pressure_stripping(
     t_total_myr: float = 150.0,
     strip_kpc: float = 150.0,
     n_steps: int = 24,
+    use_boltz_unified: bool = False,
 ) -> dict:
     """Solve exact 2D implicit nonlinear Cosh Freeze-Out PDE for Bullet-type ram-pressure gas stripping."""
     L_m = L_mpc * MPC_M
@@ -290,7 +353,13 @@ def simulate_2d_ram_pressure_stripping(
     r_c = 220.0 * KPC_M
     x_2d = x_core / ((1.0 + (R_grid / r_c) ** 2) ** 0.75)
     x_2d = np.maximum(x_2d - x_2d[0, N // 2], 0.0)
-    ae_2d = A0_SI * (1.0 + (x_2d / X0_DEFAULT) ** 2)
+    if use_boltz_unified:
+        z_eff = z_c if math.isfinite(z_c) else ZC_UNIFIED
+        ae_2d = a_eff_unified(x_2d, z_c=z_eff, K2=K2_CANONICAL, bounded=True)
+        mu_fn = lambda gm, ae: mu_boltz(gm, ae)
+    else:
+        ae_2d = A0_SI * (1.0 + (x_2d / X0_DEFAULT) ** 2)
+        mu_fn = lambda gm, ae: mu_exp(gm, ae, 1.5)
 
     sig_g = 140.0 * KPC_M
     sig_s = 100.0 * KPC_M
@@ -314,8 +383,8 @@ def simulate_2d_ram_pressure_stripping(
             gy = np.diff(Phi_s, axis=0) / dx
             gy_on_x = 0.5 * (np.pad(gy, ((0, 1), (0, 0)))[:, :-1] + np.pad(gy, ((1, 0), (0, 0)))[:, 1:])
             gx_on_y = 0.5 * (np.pad(gx, ((0, 0), (0, 1)))[:-1, :] + np.pad(gx, ((0, 0), (1, 0)))[1:, :])
-            Dx_new = mu_exp(np.hypot(gx, gy_on_x) + 1e-13, 0.5 * (ae_2d[:, :-1] + ae_2d[:, 1:]), 1.5)
-            Dy_new = mu_exp(np.hypot(gx_on_y, gy) + 1e-13, 0.5 * (ae_2d[:-1, :] + ae_2d[1:, :]), 1.5)
+            Dx_new = mu_fn(np.hypot(gx, gy_on_x) + 1e-13, 0.5 * (ae_2d[:, :-1] + ae_2d[:, 1:]))
+            Dy_new = mu_fn(np.hypot(gx_on_y, gy) + 1e-13, 0.5 * (ae_2d[:-1, :] + ae_2d[1:, :]))
             D_x = 0.5 * D_x + 0.5 * Dx_new
             D_y = 0.5 * D_y + 0.5 * Dy_new
         return Phi_s
@@ -343,8 +412,8 @@ def simulate_2d_ram_pressure_stripping(
             gy = np.diff(Phi, axis=0) / dx
             gy_on_x = 0.5 * (np.pad(gy, ((0, 1), (0, 0)))[:, :-1] + np.pad(gy, ((1, 0), (0, 0)))[:, 1:])
             gx_on_y = 0.5 * (np.pad(gx, ((0, 0), (0, 1)))[:-1, :] + np.pad(gx, ((0, 0), (1, 0)))[1:, :])
-            D_x = mu_exp(np.hypot(gx, gy_on_x), 0.5 * (ae_2d[:, :-1] + ae_2d[:, 1:]), 1.5)
-            D_y = mu_exp(np.hypot(gx_on_y, gy), 0.5 * (ae_2d[:-1, :] + ae_2d[1:, :]), 1.5)
+            D_x = mu_fn(np.hypot(gx, gy_on_x), 0.5 * (ae_2d[:, :-1] + ae_2d[:, 1:]))
+            D_y = mu_fn(np.hypot(gx_on_y, gy), 0.5 * (ae_2d[:-1, :] + ae_2d[1:, :]))
             L = build_2d_div_matrix(D_x, D_y, dx)
             rhs_vec = c_t2 * (2.0 * Phi[1:-1, 1:-1].ravel() - Phi_prev[1:-1, 1:-1].ravel()) + c_g * Phi_prev[1:-1, 1:-1].ravel() - src_now
             Phi_new = np.zeros_like(Phi)
