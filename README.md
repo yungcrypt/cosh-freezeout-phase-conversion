@@ -1,17 +1,25 @@
-# Hyperbolic Freeze-Out and Dynamical Phase Conversion in Relativistic AeST Gravity (Paper VI)
+# Complementary Water–Wind Phase Partition and Moving-Merger Audits (Paper VI)
 
-**Author:** Peyton Randolph Barrett (`p@eftc.us`, *Independent Theoretical Physics Research*)
+**Author:** Peyton Randolph Barrett (`p@eftc.us`) — *Independent Theoretical Physics Research*
 
-Companion simulation, PDE solver, and verification repository for **Paper VI**: *Hyperbolic Freeze-Out and Dynamical Phase Conversion in Relativistic Aether–Scalar–Tensor Gravity: Resolving AGN-Depleted Cluster Scaling, Ram-Pressure Stripping, and Galactic Halo Double-Counting*.
+Standalone reproduction repository and Physical Review D manuscript for **Paper VI**:
+*From Static Freeze-Out Obstructions to Complementary Phase Partition: Multi-Stream Collisionless Condensates and Attenuating Modified Gravity Across Moving Cluster Mergers, Cluster Lensing, and Spiral Galaxies*.
 
-## Core Findings
-- **Exponential Relaxation Horizon (`src/cosh_freezeout.py`):** Derives the exact nonlinear time-dependent scalar Euler–Lagrange PDE from the UV-stabilized hyperbolic AeST potential $\mathcal{K}(Q) = 2\mathcal{K}_2\mathcal{Z}_0^2[\cosh((Q-Q_0)/\mathcal{Z}_0)-1]$. At canonical stiffness $\mathcal{K}_2 = 0.01681$ and $z_c \equiv \mathcal{Z}_0/Q_0 = 5.0\times 10^{-7}$, scalar temporal inertia $\mathcal{K}''(Q) = 2\mathcal{K}_2\cosh(x/z_c)$ yields fast relaxation in SPARC spirals ($\tau_{\rm WW} = 19.2\;\mathrm{kyr}$, `0.0%` frozen potential, zero galactic double-counting) and $>10^3\;\mathrm{Gyr}$ freeze-out in clusters.
-- **31 Blind REXCESS Clusters (`experiments/02_rexcess31_agn_depletion_resolution.py`):** Eliminates the AGN gas-depletion correlation ($r = -0.815 \to -0.007$), dropping $\chi^2_{\rm red}$ from `2.18 -> 0.95` (wide-binary-safe $\nu_{1.5}$) and `1.52 -> 0.50` (McGaugh $\nu_1$) with zero per-cluster tuning, while predicting an eROSITA/Euclid group-scale AGN hysteresis cliff at $M_{500} \approx (3\text{--}8)\times 10^{13}\,M_\odot$.
-- **2D Real-Time Bullet Cluster Stripping (`experiments/03_2d_bullet_ram_pressure_stripping.py`):** Implicit 2D nonlinear PDE locks the weak-lensing convergence peak to `+0.87 kpc` on the collisionless galaxies after `-150 kpc` ram-pressure gas stripping (`150 Myr`), vs. `-72.7 kpc` in static MOND and `-117.1 kpc` in shallow dwarf mergers.
-- **Sub-Parsec Clock Unification (`experiments/04_subparsec_clock_boltzmann_lya_unification.py`):** Full relativistic Boltzmann Lyman-$\alpha$ audit ($z = 4.2$, $k \le 15\,h\,\mathrm{Mpc}^{-1}$) proves that sub-parsec condensate clock normalization $\Lambda_Q \equiv Q_0 c/H_0 \ge 10^{10}$ ($\ell_Q \le 0.45\;\mathrm{pc}$) leaves halo freeze-out invariant while suppressing $c_{\rm ad}^2(z=4.2)$ to $6.6\times 10^{-17}$ ($T^2(5\,h\,\mathrm{Mpc}^{-1}) = 0.985$).
+## Summary of Results
+1. **Honest Obstruction Audits of Single-Field AeST Shortcuts:**
+   - **Static-Aether Cosh Freeze-Out FAILS Moving Mergers & Assembly:** When subcluster galaxies actually move at $3000\;\mathrm{km\,s^{-1}}$, fixed-Aether freeze-out stalls `-460.2 kpc` behind (unboosted) or `-355.2 kpc` behind with `2.97×` distortion (boosted), and conservative Noether evolution freezes assembling clusters prematurely at `45.5–67.0%` of equilibrium.
+   - **Single-Stream Covariant Aether Advection Shocks in Head-On Mergers:** Restoring $\vec{v}_A = -(c/Q_0)\nabla\varphi$ fixes free-flight translation (`-0.1 kpc`) and cluster assembly, yet fails head-on 10:1 Bullet collisions via a `5×` density shock at `x = -51.1 kpc` (`0%` crossing).
+   - **FLRW Clock Correction:** Corrected the factor-of-2 typo in Eq. (2) ($u_0 \simeq 3\Omega_Q / (\mathcal{K}_2 z_c \Lambda_Q^2)$).
+2. **Verified Complementary *Water–Wind* Phase Partition:**
+   - Multi-stream collisionless *Wind* ($m_\chi \gg 10^{-19}\;\mathrm{eV}$, $\sigma/m \approx 0$) with bounded latent-enthalpy barrier $\Phi_{\rm rep}(\rho_W) = c_{\max}^2 u^6/(1+u^6)$ ($c_{\max} \approx 600\text{--}700\;\mathrm{km\,s^{-1}}$, $\rho_{\max} = 1000\,\rho_{\rm crit}$) paired with attenuating ($s = -1$) Boltzmann *Water* $a_{\rm eff}(x) = a_0[1+(x/x_0)^2]^{-1}$ sharing $x_0 \equiv c_{\max}^2/c^2$:
+     - **Head-On 10:1 Moving Bullet N-Body Merger (`12,000` particles, `3000 km/s`):** `-0.20 kpc` offset, `95.5%` crossing!
+     - **Live Self-Gravitating Spherical Collapse:** Clusters retain `91.6–97.6%` of CDM mass; spirals retain `0.0%` *Wind* inside `< 20 kpc`!
+     - **13-Bin Umetsu+16 CLASH Lensing (ZERO $2 R_{200}$ cut!):** `χ²(13) = 11.96` (`0.0456 dex`, improving on pure NFW `17.77` and un-attenuated `914.91`)!
+     - **83 SPARC Spirals:** `0.1261 dex` (zero double-counting)!
+     - **Lyman-$\alpha$ (`z = 4.2`):** linear $c_{\rm ad}^2 = 6.3\times 10^{-14}$ and nonlinear $\delta = 5$ filament $c_{\rm eff}^2 = 2.9\times 10^{-9}$.
 
-## Quick Start & Automated Verification (`10/10` Tests)
+## Reproduction
 ```bash
-./scripts/run.sh --test
-./scripts/run.sh scripts/generate_paper6_figures.py
+PYTHONPATH=src python3 -m unittest discover -s tests -v
+PYTHONPATH=src python3 scripts/generate_paper6_figures.py
 ```

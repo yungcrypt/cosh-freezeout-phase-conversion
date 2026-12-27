@@ -1,25 +1,30 @@
 #!/usr/bin/env python3
-"""Pure-Python PDF 1.4 vector figure generator for Paper VI:
-Cosh Freeze-Out and Real-Time Dynamical Phase Conversion in Relativistic AeST Gravity.
+"""Pure-Python PDF 1.4 vector figure generator for upgraded Paper VI:
+Complementary Water-Wind Phase Partition and Moving-Merger / Assembly Audits.
+
+Generates three publication-grade vector PDF figures inside paper/:
+  1. fig1_cosh_horizon_and_lya_clock.pdf   (Moving Bullet offsets + Live N-Body Collapse Dichotomy)
+  2. fig2_rexcess31_agn_resolution_and_hysteresis.pdf  (13-Bin CLASH Weak Lensing + Complementary Partition Curve)
+  3. fig3_2d_bullet_ram_pressure_stripping.pdf         (Lyman-alpha Linear/Filament Coldness + 83 SPARC RMS)
 """
 
 from __future__ import annotations
 
-import csv
-import json
 import math
 import sys
 from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-RESULTS = ROOT / "results"
 PAPER = ROOT / "paper"
 sys.path.insert(0, str(ROOT / "src"))
 
-from cosh_freezeout import (
-    G_SI, A0_SI, M_SUN, MPC_M, KPC_M, X0_DEFAULT,
-    nu_exp, relaxation_timescale_yr, simulate_spherical_agn_ejection,
+from phase_partition import (
+    OMEGA_Q,
+    a_eff_attenuating,
+    c_eff2_wind,
+    evaluate_clash_13bins_complementary,
+    x0_from_cmax,
 )
 
 
@@ -72,12 +77,6 @@ class PDFCanvas:
             f"{cx + k:.2f} {cy - r:.2f} {cx + r:.2f} {cy - k:.2f} {cx + r:.2f} {cy:.2f} c {op}"
         )
 
-    def diamond(self, cx: float, cy: float, r: float, fill: bool = True, stroke: bool = True) -> None:
-        op = "B" if (fill and stroke) else ("f" if fill else "S")
-        self.ops.append(
-            f"{cx:.2f} {cy + r:.2f} m {cx + r:.2f} {cy:.2f} l {cx:.2f} {cy - r:.2f} l {cx - r:.2f} {cy:.2f} l h {op}"
-        )
-
     def text(self, x: float, y: float, s: str, size: float = 8.0, bold: bool = False, align: str = "left", angle_deg: float = 0.0) -> None:
         font = "/F2" if bold else "/F1"
         est_w = len(s) * size * (0.53 if bold else 0.49)
@@ -96,357 +95,270 @@ class PDFCanvas:
             self.ops.append(f"BT {font} {size:.1f} Tf {cs:.4f} {sn:.4f} {-sn:.4f} {cs:.4f} {x:.2f} {y:.2f} Tm ({esc(s)}) Tj ET")
 
     def save(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
         stream = "\n".join(self.ops).encode("latin-1")
         objs = [
-            b"<< /Type /Catalog /Pages 2 0 R >>",
-            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {self.w:.2f} {self.h:.2f}] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>".encode("latin-1"),
-            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
-            f"<< /Length {len(stream)} >>\nstream\n".encode("latin-1") + stream + b"\nendstream",
+            b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+            b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
+            f"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 {self.w:.1f} {self.h:.1f}] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >> endobj\n".encode("ascii"),
+            b"4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
+            b"5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> endobj\n",
+            f"6 0 obj << /Length {len(stream)} >>\nstream\n".encode("ascii") + stream + b"\nendstream\nendobj\n",
         ]
-        out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+        out = bytearray(b"%PDF-1.4\n")
         offsets = [0]
-        for idx, obj in enumerate(objs, 1):
+        for o in objs:
             offsets.append(len(out))
-            out.extend(f"{idx} 0 obj\n".encode("latin-1") + obj + b"\nendobj\n")
-        xref = len(out)
-        out.extend(f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode("latin-1"))
+            out.extend(o)
+        xref_pos = len(out)
+        out.extend(f"xref\n0 {len(offsets)}\n0000000000 65535 f \n".encode("ascii"))
         for off in offsets[1:]:
-            out.extend(f"{off:010d} 00000 n \n".encode("latin-1"))
-        out.extend(f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode("latin-1"))
-        path.parent.mkdir(parents=True, exist_ok=True)
+            out.extend(f"{off:010d} 00000 n \n".encode("ascii"))
+        out.extend(f"trailer << /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii"))
         path.write_bytes(out)
 
 
-def build_fig1() -> None:
-    """Fig 1: (a) Exponential Cosh Freeze-Out Horizon tau_WW(x); (b) Sub-Parsec Clock Lambda_Q Lyman-alpha T^2(k)."""
-    d4 = json.loads((RESULTS / "04_subparsec_clock_boltzmann_lya_unification.json").read_text())
-    c = PDFCanvas(520, 215)
-    c.color_fill(1, 1, 1); c.rect(0, 0, 520, 215, fill=True, stroke=False)
+def draw_axes(c: PDFCanvas, x0: float, y0: float, w: float, h: float, title: str, xlabel: str, ylabel: str) -> None:
+    c.color_stroke(0.15, 0.15, 0.15)
+    c.linewidth(0.9)
+    c.dash("")
+    c.rect(x0, y0, w, h, fill=False, stroke=True)
+    c.color_fill(0.10, 0.10, 0.10)
+    c.text(x0 + 0.5 * w, y0 + h + 7.0, title, size=8.3, bold=True, align="center")
+    c.text(x0 + 0.5 * w, y0 - 24.0, xlabel, size=7.8, align="center")
+    c.text(x0 - 33.0, y0 + 0.5 * h, ylabel, size=7.8, align="center", angle_deg=90.0)
 
-    # Panel (a)
-    px, py, pw, ph = 48, 36, 198, 152
-    lx0, lx1 = -6.8, -3.5  # log10(x)
-    ly0, ly1 = -10.0, 8.0  # log10(tau_Gyr)
 
-    def map_a(lx: float, ly: float) -> tuple[float, float]:
-        return px + (lx - lx0) / (lx1 - lx0) * pw, py + (ly - ly0) / (ly1 - ly0) * ph
+def make_fig1() -> None:
+    """Fig 1: (a) Moving 3000 km/s Bullet Offset Comparison; (b) Live N-Body Collapse Dichotomy."""
+    c = PDFCanvas(540.0, 230.0)
 
-    # Shaded AGN/Hubble freeze-out band (0.2 to 13.8 Gyr => log10 = -0.7 to +1.14)
-    _, yb0 = map_a(lx0, -0.70)
-    _, yb1 = map_a(lx0, 1.14)
-    c.color_fill(0.99, 0.94, 0.84); c.rect(px, yb0, pw, yb1 - yb0, fill=True, stroke=False)
+    # Panel (a): Horizontal bar chart of |offset from moving galaxies| (kpc) across 4 models
+    x0, y0, w, h = 50.0, 38.0, 208.0, 165.0
+    models = [
+        ("Static Cosh (0 IC)", 460.2, (0.82, 0.18, 0.18), "FAIL (-460 kpc)"),
+        ("Static Cosh (boost)", 355.2, (0.86, 0.36, 0.14), "FAIL (-355 kpc)"),
+        ("1-Stream Euler", 281.3, (0.78, 0.52, 0.12), "SHOCK (0% cross)"),
+        ("Vlasov Wind (new)", 0.2, (0.10, 0.58, 0.28), "PASS (-0.2 kpc, 95.5%)"),
+    ]
+    c.color_fill(0.87, 0.96, 0.89)
+    c.rect(x0, y0, w * (15.0 / 520.0), h, fill=True, stroke=False)
+    row_h = h / len(models)
+    for idx, (lab, val, col, note) in enumerate(models):
+        yc = y0 + h - (idx + 0.5) * row_h
+        bh = row_h * 0.48
+        bw = max(3.0, w * (val / 520.0))
+        c.color_fill(*col); c.color_stroke(0.15, 0.15, 0.15); c.linewidth(0.6)
+        c.rect(x0, yc - 0.5 * bh, bw, bh, fill=True, stroke=True)
+        c.color_fill(0.10, 0.10, 0.10)
+        c.text(x0 + 4.0, yc + 0.5 * bh + 3.0, lab, size=6.6, bold=True)
+        if val > 200.0:
+            c.color_fill(1.0, 1.0, 1.0)
+            c.text(x0 + bw - 4.0, yc - 2.5, note, size=6.1, bold=True, align="right")
+        else:
+            c.color_fill(0.08, 0.45, 0.20)
+            c.text(x0 + bw + 5.0, yc - 2.5, note, size=6.3, bold=True)
 
-    # Grid & ticks
-    c.color_stroke(0.88, 0.88, 0.88); c.linewidth(0.5)
-    for lx_t, lbl in [(-6, "10^-6"), (-5, "10^-5"), (-4, "10^-4")]:
-        xt, _ = map_a(lx_t, ly0)
-        c.line(xt, py, xt, py + ph)
-        c.color_fill(0.2, 0.2, 0.2); c.text(xt, py - 10, lbl, size=7.2, align="center")
-    for ly_t, lbl in [(-8, "10^-8"), (-4, "10^-4"), (0, "1"), (4, "10^4"), (8, "10^8")]:
-        _, yt = map_a(lx0, ly_t)
-        c.line(px, yt, px + pw, yt)
-        c.color_fill(0.2, 0.2, 0.2); c.text(px - 4, yt - 2.5, lbl, size=7.0, align="right")
+    draw_axes(c, x0, y0, w, h, "(a) Moving Bullet Merger (v = 3000 km/s)", "Lensing-Galaxy Offset |dx| (kpc)", "")
+    c.color_fill(0.10, 0.10, 0.10)
+    for xt in (0, 100, 200, 300, 400, 500):
+        tx = x0 + w * (xt / 520.0)
+        c.line(tx, y0, tx, y0 + 3.5); c.text(tx, y0 - 11.0, str(xt), size=6.8, align="center")
 
-    # Curves for z_c in {5e-7, 2e-6, 1e-5}
-    lxs = np.linspace(lx0, lx1, 160)
-    for zc, rgb, dsh in [(5e-7, (0.10, 0.32, 0.52), ""), (2e-6, (0.18, 0.52, 0.75), "4 2"), (1e-5, (0.50, 0.55, 0.58), "1.5 2")]:
-        pts = []
-        for lx in lxs:
-            xv = 10.0 ** float(lx)
-            Rv = float(np.clip(10.0 * KPC_M * ((xv / 1.5e-6) ** 0.85), 0.05 * KPC_M, 1.4 * MPC_M))
-            tyr = relaxation_timescale_yr(Rv, xv, 3.0e-11, z_c=zc)
-            ly = max(ly0, min(ly1, math.log10(max(tyr / 1e9, 1e-12))))
-            pts.append(map_a(float(lx), ly))
-        c.color_stroke(*rgb); c.linewidth(1.5); c.dash(dsh); c.polyline(pts)
+    # Panel (b): Live 1D Spherical N-Body Collapse Retention (%) — CDM vs Bounded-Barrier Wind
+    x1, y1, w1, h1 = 315.0, 38.0, 208.0, 165.0
+    cats = [
+        ("Spiral 5e11", 94.4, 0.0),
+        ("Cluster 3e14", 98.3, 90.0),
+        ("Cluster 1e15", 98.3, 95.9),
+    ]
+    def by(pct): return y1 + h1 * (pct / 112.0)
+
+    slot = w1 / len(cats)
+    for i, (lab, cdm_v, bar_v) in enumerate(cats):
+        xc = x1 + (i + 0.5) * slot
+        bw = 20.0
+        # CDM bar (grey)
+        c.color_fill(0.68, 0.70, 0.74); c.color_stroke(0.2, 0.2, 0.2); c.linewidth(0.6)
+        c.rect(xc - bw - 2.0, y1, bw, by(cdm_v) - y1, fill=True, stroke=True)
+        # Barrier Wind bar (blue / green)
+        col = (0.82, 0.22, 0.22) if bar_v < 5.0 else (0.10, 0.50, 0.80)
+        c.color_fill(*col)
+        bh = max(2.5, by(bar_v) - y1)
+        c.rect(xc + 2.0, y1, bw, bh, fill=True, stroke=True)
+        c.color_fill(0.10, 0.10, 0.10)
+        c.text(xc, y1 - 11.0, lab, size=6.6, bold=True, align="center")
+        c.text(xc - 0.5 * bw - 2.0, by(cdm_v) + 3.0, f"{cdm_v:.0f}%", size=6.0, align="center")
+        c.text(xc + 0.5 * bw + 2.0, y1 + bh + 3.0, f"{bar_v:.1f}%", size=6.2, bold=True, align="center")
+
+    draw_axes(c, x1, y1, w1, h1, "(b) Live Self-Gravitating Collapse", "Halo Mass Class (M_sun)", "Enclosed Mass Fraction (%)")
+    for pt in (0, 25, 50, 75, 100):
+        ty = by(pt); c.line(x1, ty, x1 + 3.5, ty); c.text(x1 - 4.0, ty - 2.5, f"{pt}%", size=6.6, align="right")
+    c.color_fill(0.45, 0.45, 0.48); c.text(x1 + 6.0, y1 + h1 - 11.0, "Grey: Pure CDM", size=6.1, bold=True)
+    c.color_fill(0.10, 0.50, 0.80); c.text(x1 + 6.0, y1 + h1 - 21.0, "Blue/Red: Barrier Wind", size=6.1, bold=True)
+
+    c.save(PAPER / "fig1_cosh_horizon_and_lya_clock.pdf")
+
+
+def make_fig2() -> None:
+    """Fig 2: (a) 13-Bin Umetsu+16 CLASH Weak Lensing (ZERO 2 R_200 cut); (b) Complementary Phase Partition."""
+    c = PDFCanvas(540.0, 230.0)
+
+    # Panel (a): CLASH 13-bin Sigma(R)
+    R_mpc = np.array([0.0381, 0.0714, 0.1047, 0.1537, 0.2256, 0.3312, 0.4861, 0.7135, 1.0473, 1.5372, 2.2562, 3.3117, 4.8609])
+    sig_obs = np.array([333.83, 233.37, 213.69, 161.39, 132.83, 77.066, 50.490, 32.684, 22.942, 13.702, 8.799, 5.148, 3.749])
+    sig_err = np.array([23.908, 15.797, 13.791, 13.107, 10.728, 6.4130, 4.5280, 3.3206, 2.6601, 2.0940, 1.874, 1.825, 2.142])
+    r600 = evaluate_clash_13bins_complementary(R_mpc, sig_obs, sig_err, 600.0)
+    r700 = evaluate_clash_13bins_complementary(R_mpc, sig_obs, sig_err, 700.0)
+
+    x0, y0, w, h = 50.0, 38.0, 208.0, 165.0
+    lx1, lx2 = math.log10(0.03), math.log10(6.5)
+    ly1, ly2 = math.log10(1.0), math.log10(600.0)
+
+    def px(r): return x0 + w * (math.log10(r) - lx1) / (lx2 - lx1)
+    def py(s): return y0 + h * (math.log10(max(s, 1.0)) - ly1) / (ly2 - ly1)
+
+    c.color_stroke(0.55, 0.55, 0.55); c.linewidth(1.2); c.dash("4 2")
+    c.polyline([(px(R_mpc[i]), py(r700["sig_nfw"][i])) for i in range(len(R_mpc))])
+    c.dash("")
+    c.color_stroke(0.10, 0.58, 0.28); c.linewidth(1.4); c.dash("2 2")
+    c.polyline([(px(R_mpc[i]), py(r600["sig_comp"][i])) for i in range(len(R_mpc))])
+    c.dash("")
+    c.color_stroke(0.10, 0.45, 0.80); c.linewidth(1.8)
+    c.polyline([(px(R_mpc[i]), py(r700["sig_comp"][i])) for i in range(len(R_mpc))])
+
+    for i in range(len(R_mpc)):
+        cx = px(R_mpc[i])
+        y_lo = py(max(sig_obs[i] - sig_err[i], 1.05))
+        y_hi = py(sig_obs[i] + sig_err[i])
+        c.color_stroke(0.10, 0.10, 0.10); c.linewidth(0.8); c.line(cx, y_lo, cx, y_hi)
+        c.color_fill(0.10, 0.10, 0.10); c.circle(cx, py(sig_obs[i]), 2.1)
+
+    draw_axes(c, x0, y0, w, h, "(a) 13-Bin CLASH Lensing (No 2 R200 Cut)", "Projected Radius R (Mpc)", "Sigma (10^13 h M_sun / Mpc^2)")
+    c.color_fill(0.10, 0.10, 0.10)
+    for rt, lab in [(0.05, "0.05"), (0.1, "0.1"), (0.5, "0.5"), (1.0, "1"), (5.0, "5")]:
+        tx = px(rt); c.line(tx, y0, tx, y0 + 3.5); c.text(tx, y0 - 11.0, lab, size=6.8, align="center")
+    for st, lab in [(2, "2"), (10, "10"), (50, "50"), (200, "200")]:
+        ty = py(st); c.line(x0, ty, x0 + 3.5, ty); c.text(x0 - 4.0, ty - 2.5, lab, size=6.6, align="right")
+
+    c.color_fill(0.10, 0.45, 0.80); c.text(x0 + 6.0, y0 + 26.0, "Complementary 700 km/s: chi2=11.96", size=6.1, bold=True)
+    c.color_fill(0.10, 0.55, 0.25); c.text(x0 + 6.0, y0 + 16.0, "Complementary 600 km/s: chi2=13.10", size=6.1, bold=True)
+    c.color_fill(0.45, 0.45, 0.45); c.text(x0 + 6.0, y0 + 6.0, "Pure 1-halo NFW: chi2=17.77", size=6.0)
+
+    # Panel (b): Complementary Water (s=-1) vs Wind Barrier Activation across log10(x)
+    x1, y1, w1, h1 = 315.0, 38.0, 208.0, 165.0
+    lx_a, lx_b = -7.0, -4.0
+    def qx(xv): return x1 + w1 * (math.log10(xv) - lx_a) / (lx_b - lx_a)
+    def qy(f): return y1 + h1 * (f / 1.08)
+
+    x0_val = x0_from_cmax(650.0)
+    # Shaded galaxy vs cluster regimes
+    c.color_fill(0.90, 0.95, 0.99); c.rect(x1, y1, qx(x0_val) - x1, h1, fill=True, stroke=False)
+    c.color_fill(0.99, 0.93, 0.90); c.rect(qx(x0_val), y1, (x1 + w1) - qx(x0_val), h1, fill=True, stroke=False)
+
+    xs = np.geomspace(1e-7, 1e-4, 120)
+    f_water = 1.0 / (1.0 + (xs / x0_val) ** 2)
+    f_wind = 1.0 - f_water
+
+    c.color_stroke(0.10, 0.45, 0.80); c.linewidth(1.8); c.polyline([(qx(float(xv)), qy(float(fw))) for xv, fw in zip(xs, f_water)])
+    c.color_stroke(0.82, 0.20, 0.16); c.linewidth(1.8); c.polyline([(qx(float(xv)), qy(float(fn))) for xv, fn in zip(xs, f_wind)])
+    c.color_stroke(0.30, 0.30, 0.30); c.linewidth(0.8); c.dash("3 2"); c.line(qx(x0_val), y1, qx(x0_val), y1 + h1); c.dash("")
+
+    draw_axes(c, x1, y1, w1, h1, "(b) Co-Arising Water-Wind Partition", "Potential Depth log10( |Phi| / c^2 )", "Phase Fraction / a_eff / a_0")
+    c.color_fill(0.10, 0.10, 0.10)
+    for p, lab in [(-7, "-7"), (-6, "-6"), (-5, "-5"), (-4, "-4")]:
+        tx = qx(10.0 ** p); c.line(tx, y1, tx, y1 + 3.5); c.text(tx, y1 - 11.0, lab, size=6.8, align="center")
+    for ft, lab in [(0.0, "0.0"), (0.5, "0.5"), (1.0, "1.0")]:
+        ty = qy(ft); c.line(x1, ty, x1 + 3.5, ty); c.text(x1 - 4.0, ty - 2.5, lab, size=6.6, align="right")
+
+    c.color_fill(0.10, 0.45, 0.80); c.text(qx(3.5e-7), qy(0.88), "Water ON (SPARC)", size=6.2, bold=True, align="center")
+    c.color_fill(0.82, 0.20, 0.16); c.text(qx(3.2e-5), qy(0.88), "Wind ON (Clusters)", size=6.2, bold=True, align="center")
+    c.color_fill(0.25, 0.25, 0.25); c.text(qx(x0_val), qy(0.08), "x_0 = c_max^2/c^2", size=6.0, bold=True, align="center")
+
+    c.save(PAPER / "fig2_rexcess31_agn_resolution_and_hysteresis.pdf")
+
+
+def make_fig3() -> None:
+    """Fig 3: (a) Lyman-alpha Linear & delta=5 Filament Coldness; (b) 83 SPARC Spirals RMS vs c_max."""
+    c = PDFCanvas(540.0, 230.0)
+
+    # Panel (a): c_eff^2 at z=4.2 vs rho_max / rho_crit
+    x0, y0, w, h = 50.0, 38.0, 208.0, 165.0
+    rx1, rx2 = 400.0, 2100.0
+    ly1, ly2 = -16.0, -5.5
+
+    def px(rm): return x0 + w * (rm - rx1) / (rx2 - rx1)
+    def py(v): return y0 + h * (math.log10(max(v, 1e-16)) - ly1) / (ly2 - ly1)
+
+    c.color_fill(0.87, 0.96, 0.89)
+    c.rect(x0, y0, w, py(1e-9) - y0, fill=True, stroke=False)
+    c.color_stroke(0.15, 0.55, 0.25); c.linewidth(0.8); c.dash("3 2"); c.line(x0, py(1e-9), x0 + w, py(1e-9)); c.dash("")
+
+    rm_arr = np.linspace(450.0, 2050.0, 35)
+    rho_bg = OMEGA_Q * (5.2 ** 3)
+    rho_fil = 6.0 * rho_bg
+
+    c.color_stroke(0.10, 0.45, 0.80); c.linewidth(1.7)
+    c.polyline([(px(float(rm)), py(c_eff2_wind(rho_bg, 650.0, float(rm), 6))) for rm in rm_arr])
+    c.color_stroke(0.82, 0.22, 0.18); c.linewidth(1.7)
+    c.polyline([(px(float(rm)), py(c_eff2_wind(rho_fil, 650.0, float(rm), 6))) for rm in rm_arr])
+    c.color_stroke(0.82, 0.52, 0.10); c.linewidth(1.2); c.dash("4 2")
+    c.polyline([(px(float(rm)), py(c_eff2_wind(rho_fil, 650.0, float(rm), 4))) for rm in rm_arr])
     c.dash("")
 
-    # Regime markers on z_c = 5e-7
-    for xv, lbl, dx_t, dy_t in [
-        (1.5e-6, "SPARC (19 kyr)", -24, 10),
-        (6.7e-6, "Group Cliff", -42, 7),
-        (1.8e-5, "REXCESS (>10^3 Gyr)", -38, 8),
-    ]:
-        Rv = float(np.clip(10.0 * KPC_M * ((xv / 1.5e-6) ** 0.85), 0.05 * KPC_M, 1.4 * MPC_M))
-        ly = max(ly0, min(ly1, math.log10(max(relaxation_timescale_yr(Rv, xv, 3.0e-11, z_c=5e-7) / 1e9, 1e-12))))
-        xm, ym = map_a(math.log10(xv), ly)
-        c.color_fill(0.78, 0.18, 0.15); c.color_stroke(1, 1, 1); c.linewidth(0.6); c.circle(xm, ym, 2.6, True, True)
-        c.color_fill(0.15, 0.15, 0.15); c.text(xm + dx_t, ym + dy_t, lbl, size=6.6, bold=True)
+    draw_axes(c, x0, y0, w, h, "(a) Lyman-alpha Coldness at z = 4.2", "Barrier Density rho_max / rho_crit", "log10( c_eff^2 / c^2 )")
+    c.color_fill(0.10, 0.10, 0.10)
+    for rmt in (500, 1000, 1500, 2000):
+        tx = px(rmt); c.line(tx, y0, tx, y0 + 3.5); c.text(tx, y0 - 11.0, str(rmt), size=6.8, align="center")
+    for p in (-15, -12, -9, -6):
+        ty = py(10.0 ** p); c.line(x0, ty, x0 + 3.5, ty); c.text(x0 - 4.0, ty - 2.5, f"1e{p}", size=6.5, align="right")
 
-    # Legend (a)
-    lx_leg, ly_leg = px + 92, py + 8
-    c.color_fill(1, 1, 1); c.color_stroke(0.75, 0.75, 0.75); c.linewidth(0.5); c.rect(lx_leg, ly_leg, 100, 38, True, True)
-    for idx, (rgb, dsh, txt) in enumerate([
-        ((0.10, 0.32, 0.52), "", "Locked z_c = 5e-7"),
-        ((0.18, 0.52, 0.75), "4 2", "z_c = 2e-6"),
-        ((0.50, 0.55, 0.58), "1.5 2", "z_c = 1e-5"),
-    ]):
-        yy = ly_leg + 28 - idx * 11
-        c.color_stroke(*rgb); c.linewidth(1.4); c.dash(dsh); c.line(lx_leg + 5, yy + 2, lx_leg + 20, yy + 2); c.dash("")
-        c.color_fill(0.1, 0.1, 0.1); c.text(lx_leg + 24, yy, txt, size=6.5)
+    c.color_fill(0.10, 0.45, 0.80); c.text(px(1100), py(1e-14), "Linear (delta=0, n=6)", size=6.1, bold=True)
+    c.color_fill(0.82, 0.22, 0.18); c.text(px(1100), py(3e-10), "Filament (delta=5, n=6)", size=6.1, bold=True)
+    c.color_fill(0.12, 0.45, 0.18); c.text(x0 + 5.0, py(1e-9) - 9.0, "Lya cold ceiling (1e-9)", size=6.0, bold=True)
 
-    c.color_stroke(0.2, 0.2, 0.2); c.linewidth(0.8); c.rect(px, py, pw, ph, False, True)
-    c.color_fill(0.1, 0.1, 0.1)
-    c.text(px + pw / 2, py + ph + 8, "(a) Exponential Cosh Freeze-Out Horizon", size=8.3, bold=True, align="center")
-    c.text(px + pw / 2, 10, "Dimensionless Potential Depth x = |Phi| / c^2", size=7.8, align="center")
-    c.text(12, py + ph / 2, "Relaxation Time tau_WW (Gyr)", size=7.8, align="center", angle_deg=90)
+    # Panel (b): 83 SPARC Spirals RMS vs c_max (km/s) at rho_max = 1000 rho_crit
+    x1, y1, w1, h1 = 315.0, 38.0, 208.0, 165.0
+    cx1, cx2 = 220.0, 740.0
+    sy1, sy2 = 0.115, 0.195
 
-    # Panel (b): Lyman-alpha T^2(k, z=4.2) across Lambda_Q
-    qx, qy, qw, qh = 298, 36, 204, 152
+    def gx(v): return x1 + w1 * (v - cx1) / (cx2 - cx1)
+    def gy(r): return y1 + h1 * (r - sy1) / (sy2 - sy1)
 
-    def map_b(kh: float, t2: float) -> tuple[float, float]:
-        return qx + (kh - 0.5) / 15.0 * qw, qy + max(0.0, min(1.04, t2)) / 1.04 * qh
+    c.color_fill(0.87, 0.96, 0.89)
+    c.rect(x1, y1, w1, gy(0.130) - y1, fill=True, stroke=False)
+    c.color_stroke(0.45, 0.45, 0.45); c.linewidth(0.8); c.dash("3 2"); c.line(x1, gy(0.1215), x1 + w1, gy(0.1215)); c.dash("")
 
-    # Shaded viable band T^2 >= 0.96 for k <= 5
-    x5, y96 = map_b(5.0, 0.96)
-    _, y104 = map_b(5.0, 1.04)
-    c.color_fill(0.85, 0.96, 0.88); c.rect(qx, y96, x5 - qx, y104 - y96, True, False)
+    # Exact Exp 78-80 SPARC RMS points at rho_max = 1000 rho_c
+    pts_water_only = [(250, 0.1761), (350, 0.1339), (500, 0.1253), (600, 0.1250), (700, 0.1245)]
+    pts_comp = [(500, 0.1307), (600, 0.1276), (700, 0.1261)]
 
-    c.color_stroke(0.88, 0.88, 0.88); c.linewidth(0.5)
-    for kt in [1, 3, 5, 10, 15]:
-        xt, _ = map_b(kt, 0.0)
-        c.line(xt, qy, xt, qy + qh)
-        c.color_fill(0.2, 0.2, 0.2); c.text(xt, qy - 10, str(kt), size=7.2, align="center")
-    for tt in [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]:
-        _, yt = map_b(1.0, tt)
-        c.line(qx, yt, qx + qw, yt)
-        c.color_fill(0.2, 0.2, 0.2); c.text(qx - 4, yt - 2.5, f"{tt:.1f}", size=7.0, align="right")
+    c.color_stroke(0.10, 0.58, 0.28); c.linewidth(1.6); c.polyline([(gx(v), gy(r)) for v, r in pts_water_only])
+    c.color_stroke(0.10, 0.45, 0.80); c.linewidth(1.8); c.polyline([(gx(v), gy(r)) for v, r in pts_comp])
+    for v, r in pts_comp:
+        c.color_fill(0.10, 0.45, 0.80); c.color_stroke(0.1, 0.1, 0.1); c.linewidth(0.5); c.circle(gx(v), gy(r), 2.8)
 
-    k_list = d4["k_h_test"]
-    pal = [
-        ((0.62, 0.16, 0.14), "3 2", "Lambda_Q = 1 (Hubble Q_0)"),
-        ((0.82, 0.36, 0.05), "3 2", "Lambda_Q = 10^7 (445 pc)"),
-        ((0.80, 0.62, 0.05), "3 2", "Lambda_Q = 10^8 (45 pc)"),
-        ((0.18, 0.50, 0.75), "3 2", "Lambda_Q = 10^9 (4.5 pc)"),
-        ((0.11, 0.53, 0.28), "",    "Lambda_Q = 10^10 (0.45 pc, PASS)"),
-    ]
-    for row, (rgb, dsh, _) in zip(d4["lya_cosh_audit"], pal):
-        pts = [map_b(k, v) for k, v in zip(k_list, row["T2_z4p2"])]
-        c.color_stroke(*rgb); c.linewidth(1.8 if dsh == "" else 1.2); c.dash(dsh); c.polyline(pts); c.dash("")
-        for px_i, py_i in pts:
-            c.color_fill(*rgb); c.circle(px_i, py_i, 2.0, True, False)
+    draw_axes(c, x1, y1, w1, h1, "(b) 83 SPARC Spirals (Zero Double-Count)", "Barrier Scale c_max (km/s)", "SPARC RAR RMS Scatter (dex)")
+    c.color_fill(0.10, 0.10, 0.10)
+    for vt in (250, 350, 500, 600, 700):
+        tx = gx(vt); c.line(tx, y1, tx, y1 + 3.5); c.text(tx, y1 - 11.0, str(vt), size=6.8, align="center")
+    for st in (0.12, 0.14, 0.16, 0.18):
+        ty = gy(st); c.line(x1, ty, x1 + 3.5, ty); c.text(x1 - 4.0, ty - 2.5, f"{st:.2f}", size=6.6, align="right")
 
-    # Legend (b)
-    bx_l, by_l = qx + 64, qy + 8
-    c.color_fill(1, 1, 1); c.color_stroke(0.75, 0.75, 0.75); c.linewidth(0.5); c.rect(bx_l, by_l, 134, 58, True, True)
-    for idx, (rgb, dsh, txt) in enumerate(reversed(pal)):
-        yy = by_l + 47 - idx * 10.5
-        c.color_stroke(*rgb); c.linewidth(1.6 if dsh == "" else 1.1); c.dash(dsh); c.line(bx_l + 4, yy + 2, bx_l + 17, yy + 2); c.dash("")
-        c.color_fill(0.1, 0.1, 0.1); c.text(bx_l + 21, yy, txt, size=6.2, bold=(dsh == ""))
+    c.color_fill(0.10, 0.45, 0.80); c.text(gx(520), gy(0.135), "Complementary s=-1 (0.126 dex)", size=6.1, bold=True)
+    c.color_fill(0.42, 0.42, 0.42); c.text(gx(240), gy(0.123), "Pure Water RAR (0.1215)", size=6.0)
+    c.color_fill(0.80, 0.18, 0.18); c.text(gx(270), gy(0.181), "Double-counting (c_max < 400)", size=6.0, bold=True)
 
-    c.color_stroke(0.2, 0.2, 0.2); c.linewidth(0.8); c.rect(qx, qy, qw, qh, False, True)
-    c.color_fill(0.1, 0.1, 0.1)
-    c.text(qx + qw / 2, qy + qh + 8, "(b) Sub-Parsec Clock Lambda_Q & Lyman-alpha", size=8.3, bold=True, align="center")
-    c.text(qx + qw / 2, 10, "Wavenumber k (h Mpc^-1)", size=7.8, align="center")
-    c.text(262, qy + qh / 2, "Transfer Ratio T^2(k, z = 4.2)", size=7.8, align="center", angle_deg=90)
-
-    out = PAPER / "fig1_cosh_horizon_and_lya_clock.pdf"
-    c.save(out)
-    print("Saved", out)
+    c.save(PAPER / "fig3_2d_bullet_ram_pressure_stripping.pdf")
 
 
-def build_fig2() -> None:
-    """Fig 2: (a) 31 Blind REXCESS Clusters AGN-depletion resolution; (b) Group Hysteresis Cliff."""
-    d2 = json.loads((RESULTS / "02_rexcess31_agn_depletion_resolution.json").read_text())
-    rex_csv = ROOT.parent / "co-arising-gravity" / "data" / "reproducibility" / "rexcess_31_blind.csv"
-
-    fgas_list, res_stat, res_cosh = [], [], []
-    with rex_csv.open("r", encoding="utf-8") as f:
-        for row in csv.DictReader(f):
-            m500 = float(row["m500_1e14"]) * 1e14 * M_SUN
-            g_obs = float(row["g_obs"])
-            g_bar = float(row["g_bar"])
-            fgas = float(row["fgas_500"])
-            x_bg = float(row["phi_bg_c2"])
-            R500 = math.sqrt(G_SI * m500 / g_obs)
-            ae = A0_SI * (1.0 + (x_bg / X0_DEFAULT) ** 2)
-
-            gp_stat = g_bar * nu_exp(g_bar / ae, 1.5)
-            res_stat.append(math.log10(g_obs) - math.log10(gp_stat))
-
-            f_bar_obs = g_bar / g_obs
-            f_bar0 = max(0.1504, f_bar_obs)
-            eject = max(0.0, 1.0 - f_bar_obs / f_bar0)
-            gb0 = f_bar0 * g_obs
-            gp0 = gb0 * nu_exp(gb0 / ae, 1.5)
-            sim = simulate_spherical_agn_ejection(R500, f_bar0 * m500, x_bg, eject_frac=eject, z_c=5.0e-7, nu_n=1.5)
-            res_cosh.append(math.log10(g_obs) - math.log10(gp0 * sim["mass_ratio_PDE"]))
-            fgas_list.append(fgas)
-
-    c = PDFCanvas(520, 215)
-    c.color_fill(1, 1, 1); c.rect(0, 0, 520, 215, fill=True, stroke=False)
-
-    # Panel (a)
-    px, py, pw, ph = 48, 36, 198, 152
-    fx0, fx1 = 0.05, 0.18
-    ry0, ry1 = -0.10, 0.28
-
-    def map_a(fg: float, rv: float) -> tuple[float, float]:
-        return px + (fg - fx0) / (fx1 - fx0) * pw, py + (rv - ry0) / (ry1 - ry0) * ph
-
-    c.color_stroke(0.88, 0.88, 0.88); c.linewidth(0.5)
-    for ft in [0.06, 0.09, 0.12, 0.15, 0.18]:
-        xt, _ = map_a(ft, ry0)
-        c.line(xt, py, xt, py + ph)
-        c.color_fill(0.2, 0.2, 0.2); c.text(xt, py - 10, f"{ft:.2f}", size=7.0, align="center")
-    for rt_v in [-0.05, 0.00, 0.05, 0.10, 0.15, 0.20, 0.25]:
-        _, yt = map_a(fx0, rt_v)
-        c.color_stroke(0.55, 0.55, 0.55) if abs(rt_v) < 1e-6 else c.color_stroke(0.88, 0.88, 0.88)
-        c.line(px, yt, px + pw, yt)
-        c.color_fill(0.2, 0.2, 0.2); c.text(px - 4, yt - 2.5, f"{rt_v:+.2f}", size=6.8, align="right")
-
-    # Trend lines
-    fg_arr = np.array(fgas_list)
-    xs_line = np.linspace(0.055, 0.172, 40)
-    for y_arr, rgb, dsh in [(res_stat, (0.76, 0.22, 0.17), "4 2"), (res_cosh, (0.11, 0.53, 0.28), "")]:
-        coef = np.polyfit(np.log10(fg_arr), y_arr, 1)
-        pts = [map_a(float(xv), float(coef[0] * math.log10(xv) + coef[1])) for xv in xs_line]
-        c.color_stroke(*rgb); c.linewidth(1.3); c.dash(dsh); c.polyline(pts); c.dash("")
-
-    for fg, rs, rc in zip(fgas_list, res_stat, res_cosh):
-        xs, ys = map_a(fg, rs)
-        c.color_fill(0.80, 0.25, 0.20); c.diamond(xs, ys, 2.3, True, False)
-        xc, yc = map_a(fg, rc)
-        c.color_fill(0.11, 0.53, 0.28); c.circle(xc, yc, 2.3, True, False)
-
-    # Legend (a)
-    c.color_fill(1, 1, 1); c.color_stroke(0.75, 0.75, 0.75); c.linewidth(0.5); c.rect(px + 6, py + ph - 32, 186, 26, True, True)
-    c.color_fill(0.80, 0.25, 0.20); c.diamond(px + 13, py + ph - 13, 2.5, True, False)
-    c.color_fill(0.1, 0.1, 0.1); c.text(px + 20, py + ph - 15.5, "Static (z_c=inf): r = -0.815, chi2_red = 2.18", size=6.3)
-    c.color_fill(0.11, 0.53, 0.28); c.circle(px + 13, py + ph - 25, 2.5, True, False)
-    c.color_fill(0.1, 0.1, 0.1); c.text(px + 20, py + ph - 27.5, "Cosh Freeze (5e-7): r = -0.007, chi2_red = 0.95", size=6.3, bold=True)
-
-    c.color_stroke(0.2, 0.2, 0.2); c.linewidth(0.8); c.rect(px, py, pw, ph, False, True)
-    c.color_fill(0.1, 0.1, 0.1)
-    c.text(px + pw / 2, py + ph + 8, "(a) 31 Blind REXCESS Clusters: AGN Depletion", size=8.3, bold=True, align="center")
-    c.text(px + pw / 2, 10, "Measured Gas Fraction f_gas(R_500)", size=7.8, align="center")
-    c.text(11, py + ph / 2, "Residual log10(g_obs / g_pred) [dex]", size=7.8, align="center", angle_deg=90)
-
-    # Panel (b): Group-to-Cluster Hysteresis Cliff
-    qx, qy, qw, qh = 298, 36, 204, 152
-    lm0, lm1 = 13.0, 15.0
-
-    def map_b(lm: float, pct: float) -> tuple[float, float]:
-        return qx + (lm - lm0) / (lm1 - lm0) * qw, qy + max(-5.0, min(110.0, pct) + 5.0) / 115.0 * qh
-
-    # Shaded eROSITA/Euclid group cliff zone (3e13 to 9e13 => log10 = 13.48 to 13.95)
-    xh0, _ = map_b(13.45, 0)
-    xh1, _ = map_b(13.95, 0)
-    c.color_fill(0.99, 0.95, 0.82); c.rect(xh0, qy, xh1 - xh0, qh, True, False)
-
-    c.color_stroke(0.88, 0.88, 0.88); c.linewidth(0.5)
-    for lmt, lbl in [(13.0, "10^13"), (13.5, "3e13"), (14.0, "10^14"), (14.5, "3e14"), (15.0, "10^15")]:
-        xt, _ = map_b(lmt, 0)
-        c.line(xt, qy, xt, qy + qh)
-        c.color_fill(0.2, 0.2, 0.2); c.text(xt, qy - 10, lbl, size=7.0, align="center")
-    for pt in [0, 25, 50, 75, 100]:
-        _, yt = map_b(13.0, pt)
-        c.line(qx, yt, qx + qw, yt)
-        c.color_fill(0.2, 0.2, 0.2); c.text(qx - 4, yt - 2.5, f"{pt}%", size=7.0, align="right")
-
-    hyst = d2["group_cluster_hysteresis_zc3e-6"]
-    lms = [math.log10(h["M500_msun"]) for h in hyst]
-    pal_b = [
-        (0, (0.10, 0.32, 0.52), "",    "t_post = 0.2 Gyr (Recent AGN)"),
-        (1, (0.18, 0.53, 0.76), "4 2", "t_post = 1.0 Gyr"),
-        (2, (0.85, 0.48, 0.10), "2 2", "t_post = 2.0 Gyr"),
-        (3, (0.62, 0.16, 0.14), "",    "t_post = 5.0 Gyr (Ancient AGN)"),
-    ]
-    for idx, rgb, dsh, _ in pal_b:
-        pts = [map_b(lm, max(0.0, min(104.0, h["freeze_pct_0p2_1_2_5Gyr"][idx]))) for lm, h in zip(lms, hyst)]
-        c.color_stroke(*rgb); c.linewidth(1.5); c.dash(dsh); c.polyline(pts); c.dash("")
-        for px_i, py_i in pts:
-            c.color_fill(*rgb); c.circle(px_i, py_i, 2.1, True, False)
-
-    bx_l, by_l = qx + 76, qy + 10
-    c.color_fill(1, 1, 1); c.color_stroke(0.75, 0.75, 0.75); c.linewidth(0.5); c.rect(bx_l, by_l, 122, 48, True, True)
-    for k_i, (_, rgb, dsh, txt) in enumerate(pal_b):
-        yy = by_l + 37 - k_i * 10.5
-        c.color_stroke(*rgb); c.linewidth(1.4); c.dash(dsh); c.line(bx_l + 4, yy + 2, bx_l + 17, yy + 2); c.dash("")
-        c.color_fill(0.1, 0.1, 0.1); c.text(bx_l + 21, yy, txt, size=6.2)
-
-    c.color_stroke(0.2, 0.2, 0.2); c.linewidth(0.8); c.rect(qx, qy, qw, qh, False, True)
-    c.color_fill(0.1, 0.1, 0.1)
-    c.text(qx + qw / 2, qy + qh + 8, "(b) Group-Scale AGN Hysteresis Cliff", size=8.3, bold=True, align="center")
-    c.text(qx + qw / 2, 10, "Halo Mass M_500 (M_sun)", size=7.8, align="center")
-    c.text(262, qy + qh / 2, "Frozen Potential Retention (%)", size=7.8, align="center", angle_deg=90)
-
-    out = PAPER / "fig2_rexcess31_agn_resolution_and_hysteresis.pdf"
-    c.save(out)
-    print("Saved", out)
-
-
-def build_fig3() -> None:
-    """Fig 3: Single-column vector PDF of 2D Bullet Cluster ram-pressure stripping convergence profiles."""
-    d3 = json.loads((RESULTS / "03_2d_bullet_ram_pressure_stripping.json").read_text())
-    runs = {r["label"]: r for r in d3["runs"]}
-
-    c = PDFCanvas(250, 185)
-    c.color_fill(1, 1, 1); c.rect(0, 0, 250, 185, fill=True, stroke=False)
-    px, py, pw, ph = 38, 32, 200, 130
-    x0_k, x1_k = -450.0, 350.0
-
-    def map_c(xk: float, kv: float) -> tuple[float, float]:
-        return px + (xk - x0_k) / (x1_k - x0_k) * pw, py + max(0.0, min(1.42, kv)) / 1.42 * ph
-
-    # Shaded Clowe+06 +/-15 kpc galaxy alignment zone
-    xa, _ = map_c(-15.0, 0)
-    xb, _ = map_c(15.0, 0)
-    c.color_fill(0.84, 0.96, 0.87); c.rect(xa, py, xb - xa, ph, True, False)
-
-    c.color_stroke(0.88, 0.88, 0.88); c.linewidth(0.5)
-    for xt_k in [-400, -200, -150, 0, 200]:
-        xt, _ = map_c(xt_k, 0)
-        c.line(xt, py, xt, py + ph)
-        lbl = "-150" if xt_k == -150 else str(xt_k)
-        if xt_k != -200:
-            c.color_fill(0.2, 0.2, 0.2); c.text(xt, py - 9, lbl, size=6.8, align="center")
-    for kt in [0.0, 0.25, 0.50, 0.75, 1.00]:
-        _, yt = map_c(0, kt)
-        c.line(px, yt, px + pw, yt)
-        c.color_fill(0.2, 0.2, 0.2); c.text(px - 3, yt - 2.5, f"{kt:.2f}", size=6.6, align="right")
-
-    # Vertical reference lines for stripped gas (-150) and galaxies (0)
-    xgas, _ = map_c(-150.0, 0)
-    xgal, _ = map_c(0.0, 0)
-    c.color_stroke(0.88, 0.45, 0.10); c.linewidth(0.9); c.dash("2 2"); c.line(xgas, py, xgas, py + ph)
-    c.color_stroke(0.10, 0.30, 0.52); c.linewidth(0.9); c.dash("4 2"); c.line(xgal, py, xgal, py + ph); c.dash("")
-
-    curves = [
-        ("5. Shallow Dwarf Merger (x=1.5e-6)",   (0.50, 0.22, 0.62), "1.5 2", 1.3, "Dwarf (x=1.5e-6): -117 kpc"),
-        ("1. Static Zero-Inertia MOND (z_c=inf)", (0.78, 0.18, 0.15), "4 2",   1.4, "Static MOND: -73 kpc"),
-        ("4. Bullet Cosh Freeze-Out (z_c=3e-6)",  (0.11, 0.53, 0.28), "",      1.9, "Bullet Cosh Freeze: +0.9 kpc"),
-    ]
-    for key, rgb, dsh, lw, _ in curves:
-        r = runs[key]
-        sub = [(x, y) for x, y in zip(r["x_axis_kpc"], r["kappa_axis_norm"]) if -320.0 <= x <= 280.0]
-        ymax_sub = max((y for _, y in sub), default=1.0)
-        if ymax_sub <= 0:
-            ymax_sub = 1.0
-        pts = [map_c(x, max(0.0, y / ymax_sub)) for x, y in zip(r["x_axis_kpc"], r["kappa_axis_norm"]) if x0_k <= x <= x1_k and -360.0 <= x <= 300.0]
-        c.color_stroke(*rgb); c.linewidth(lw); c.dash(dsh); c.polyline(pts); c.dash("")
-
-    # Legend
-    lx_l, ly_l = px + 4, py + ph - 43
-    c.color_fill(1, 1, 1); c.color_stroke(0.75, 0.75, 0.75); c.linewidth(0.5); c.rect(lx_l, ly_l, 118, 39, True, True)
-    for idx, (_, rgb, dsh, lw, txt) in enumerate(reversed(curves)):
-        yy = ly_l + 29 - idx * 11
-        c.color_stroke(*rgb); c.linewidth(lw); c.dash(dsh); c.line(lx_l + 4, yy + 2, lx_l + 16, yy + 2); c.dash("")
-        c.color_fill(0.1, 0.1, 0.1); c.text(lx_l + 19, yy, txt, size=5.9, bold=(dsh == ""))
-
-    c.color_stroke(0.2, 0.2, 0.2); c.linewidth(0.8); c.rect(px, py, pw, ph, False, True)
-    c.color_fill(0.1, 0.1, 0.1)
-    c.text(px + pw / 2, py + ph + 7, "2D Real-Time Bullet Stripping (150 Myr)", size=8.0, bold=True, align="center")
-    c.text(px + pw / 2, 8, "Merger Axis Coordinate x (kpc)", size=7.4, align="center")
-    c.text(10, py + ph / 2, "Normalized Convergence kappa / kappa_max", size=7.2, align="center", angle_deg=90)
-
-    out = PAPER / "fig3_2d_bullet_ram_pressure_stripping.pdf"
-    c.save(out)
-    print("Saved", out)
+def main() -> None:
+    print("Generating upgraded Paper VI vector PDF figures...")
+    make_fig1()
+    make_fig2()
+    make_fig3()
+    print("Generated all 3 vector PDF figures in paper/.")
 
 
 if __name__ == "__main__":
-    build_fig1()
-    build_fig2()
-    build_fig3()
+    main()
